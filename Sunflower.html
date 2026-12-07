@@ -1,0 +1,1283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sunflowers (1888) — Generative ASCII & Mosaic Code Art</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-midnight: #0c0a09;
+      --bg-editor: #120f0c;
+      --bg-status: #1c1611;
+      --border-subtle: rgba(251, 191, 36, 0.16);
+      --accent-gold: #facc15;
+      --accent-cyan: #38bdf8;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-midnight);
+      color: #e2e8f0;
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+    }
+
+    .font-mono-code {
+      font-family: 'JetBrains Mono', monospace;
+    }
+
+    /* Custom subtle scrollbars for code panel */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: rgba(5, 10, 24, 0.6);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Blinking terminal cursor */
+    @keyframes cursorBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .terminal-cursor {
+      display: inline-block;
+      width: 7px;
+      height: 1.15em;
+      background-color: #facc15;
+      vertical-align: text-bottom;
+      margin-left: 2px;
+      animation: cursorBlink 0.9s infinite;
+    }
+
+    /* Subtle CRT / scanline sheen over canvas */
+    .canvas-scanlines {
+      background: linear-gradient(
+        rgba(18, 16, 16, 0) 50%,
+        rgba(0, 0, 0, 0.18) 50%
+      );
+      background-size: 100% 4px;
+      pointer-events: none;
+    }
+
+    /* Glassmorphic IDE bar */
+    .ide-panel {
+      background: rgba(15, 12, 9, 0.95);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-top: 1px solid rgba(250, 204, 21, 0.2);
+      box-shadow: 0 -10px 35px rgba(0, 0, 0, 0.72);
+    }
+
+    .status-bar {
+      background: linear-gradient(90deg, #17120c 0%, #241b11 50%, #17120c 100%);
+      border-top: 1px solid rgba(251, 191, 36, 0.14);
+      border-bottom: 1px solid rgba(251, 191, 36, 0.1);
+    }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen bg-[#0c0a09] overflow-hidden">
+
+  <!-- Main Canvas Stage -->
+  <main id="canvasContainer" class="relative flex-1 w-full flex items-center justify-center overflow-hidden p-2 sm:p-4">
+    <!-- Decorative subtle radial ambient warm glow behind artwork -->
+    <div class="absolute inset-0 pointer-events-none"
+         style="background: radial-gradient(circle at 50% 45%, rgba(217, 119, 6, 0.16) 0%, rgba(12, 10, 9, 0.96) 76%);">
+    </div>
+
+    <!-- Artwork Wrapper -->
+    <div id="artFrame" class="relative flex items-center justify-center rounded-xl overflow-hidden shadow-2xl border border-amber-900/45 bg-[#14100c]">
+      <canvas id="artCanvas" class="block"></canvas>
+      <div class="canvas-scanlines absolute inset-0 rounded-xl"></div>
+
+      <!-- Subtle floating top-right badge for quick mobile/desktop info -->
+      <div class="absolute top-2.5 right-2.5 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-950/80 border border-amber-500/25 backdrop-blur-md text-[10px] sm:text-xs font-mono-code text-amber-100 pointer-events-none">
+        <span id="liveIndicator" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+        <span id="badgeModeText">MOSAIC + ASCII</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- IDE / Live-Coding Terminal Footer Panel -->
+  <footer id="ideFooter" class="ide-panel w-full z-20 flex flex-col transition-all duration-300">
+    <!-- Status Line (Neovim / VS Code style) -->
+    <div class="status-bar px-3 sm:px-4 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs font-mono-code">
+      <!-- Left: File info & Step Progress -->
+      <div class="flex items-center gap-2 sm:gap-3 min-w-0">
+        <span class="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-semibold border border-amber-500/35 tracking-tight">
+          NORMAL
+        </span>
+        <span class="text-amber-50 font-medium truncate">sunflowers.js</span>
+        <span class="hidden lg:inline text-stone-400 text-[11px] truncate">
+          • Sunflowers — V. van Gogh, 1888
+        </span>
+
+        <!-- Step Progress Segmented Bar -->
+        <div class="hidden md:flex items-center gap-1 ml-1" id="stepSegments" title="Painting Layers (1–7)">
+          <!-- Populated dynamically -->
+        </div>
+
+        <span id="stepLabel" class="text-amber-300 font-medium whitespace-nowrap">
+          step 1/7 &nbsp;<span class="text-emerald-300">backdrop()</span>
+        </span>
+      </div>
+
+      <!-- Right: Action Buttons -->
+      <div class="flex items-center gap-1.5 sm:gap-2">
+        <button id="btnReplay"
+                class="px-2.5 py-1 rounded-md bg-stone-800/90 hover:bg-stone-700 active:scale-95 text-amber-50 border border-stone-700/80 transition flex items-center gap-1.5 text-[11px] sm:text-xs font-medium cursor-pointer"
+                title="Replay 7-Step Painting Animation (R)">
+          <svg class="w-3.5 h-3.5 text-amber-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          <span>Replay</span>
+        </button>
+
+        <button id="btnSkip"
+                class="px-2.5 py-1 rounded-md bg-stone-800/90 hover:bg-stone-700 active:scale-95 text-amber-50 border border-stone-700/80 transition flex items-center gap-1.5 text-[11px] sm:text-xs font-medium cursor-pointer"
+                title="Complete All Layers Instantly (Space)">
+          <svg class="w-3.5 h-3.5 text-emerald-400" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7" />
+          </svg>
+          <span class="hidden sm:inline">Instant</span>
+        </button>
+
+        <button id="btnStyle"
+                class="px-2.5 py-1 rounded-md bg-amber-950/90 hover:bg-amber-900 active:scale-95 text-amber-200 border border-amber-700/60 transition flex items-center gap-1.5 text-[11px] sm:text-xs font-medium cursor-pointer"
+                title="Switch Brush Rendering Style (M)">
+          <svg class="w-3.5 h-3.5 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+          </svg>
+          <span id="btnStyleLabel">Mosaic</span>
+        </button>
+
+        <button id="btnToggleCode"
+                class="px-2.5 py-1 rounded-md bg-stone-800/90 hover:bg-stone-700 active:scale-95 text-stone-300 border border-stone-700/80 transition flex items-center gap-1 text-[11px] sm:text-xs font-medium cursor-pointer"
+                title="Show or Hide Live Code Buffer (C)">
+          <svg id="chevronIcon" class="w-3.5 h-3.5 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+          </svg>
+          <span class="hidden sm:inline">Code</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Typing Code Buffer -->
+    <div id="codeDrawer" class="w-full overflow-hidden transition-all duration-300 max-h-44 sm:max-h-48">
+      <div class="px-3 sm:px-5 py-2.5 font-mono-code text-[11px] sm:text-xs leading-relaxed overflow-x-auto">
+        <pre id="codeOutput" class="m-0 whitespace-pre text-stone-300"></pre>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    /**
+     * ============================================================================
+     * "SUNFLOWERS" (1888, Arles — Fifteen Sunflowers in a Vase) — VINCENT VAN GOGH
+     * Generative Mosaic Block-Art & ASCII Live-Coding Canvas
+     * ============================================================================
+     */
+
+    (function () {
+      'use strict';
+
+      // --------------------------------------------------------------------------
+      // 1. CONFIGURATION & 7-STEP LIVE-CODING DEFINITIONS
+      // --------------------------------------------------------------------------
+      const STEPS = [
+        {
+          id: 1,
+          name: 'backdrop()',
+          title: 'Luminous pale lemon-yellow and warm cream impasto wall',
+          duration: 1650,
+          lineStart: 28,
+          code: [
+            'function backdrop(t) {',
+            '  // luminous pale lemon-yellow & warm cream impasto studio wall',
+            '  const weave = Math.sin(x * 0.14 + y * 0.09) * 0.5 + Math.cos(x * 0.07 - y * 0.16) * 0.5;',
+            '  const stroke = (x + y) % 3 === 0 ? "╱" : weave > 0.15 ? "░" : "▒";',
+            '  paintWallTile(x, y, palette.lemonCream[clampIdx(weave)], stroke);',
+            '}'
+          ]
+        },
+        {
+          id: 2,
+          name: 'table()',
+          title: 'Warm ochre/gold tabletop & viridian-blue horizon line',
+          duration: 1500,
+          lineStart: 54,
+          code: [
+            'function table(t) {',
+            '  // golden-ochre tabletop separated from the wall by a viridian horizon line',
+            '  if (y === TABLE_HORIZON_Y) return strokeLine(x, y, "#0f4c5c", "#2dd4bf", "─");',
+            '  if (y > TABLE_HORIZON_Y) {',
+            '    const grain = Math.sin(x * 0.19 + y * 0.12) * 0.5 + hash(x, y) * 0.4;',
+            '    paintOchreTile(x, y, grain > 0.35 ? "#d97706" : "#b45309", "▓");',
+            '  }',
+            '}'
+          ]
+        },
+        {
+          id: 3,
+          name: 'vase()',
+          title: 'Two-tone rounded ceramic vase, turquoise band & Vincent signature',
+          duration: 1750,
+          lineStart: 76,
+          code: [
+            'function vase(t) {',
+            '  // pale cream upper half, warm ochre base, divided by a turquoise band',
+            '  const halfW = vaseProfileWidth(y, VASE_TOP_Y, VASE_BOT_Y);',
+            '  if (Math.abs(x - VASE_CX) <= halfW) {',
+            '    if (y === VASE_BAND_Y) return setTile(x, y, "#0e7490", "#67e8f9", "─");',
+            '    paintCeramicGlaze(x, y, y < VASE_BAND_Y ? "#fef3c7" : "#d97706", "█");',
+            '  }',
+            '}'
+          ]
+        },
+        {
+          id: 4,
+          name: 'stems()',
+          title: 'Viridian and sage-olive stems and arching leaves',
+          duration: 1650,
+          lineStart: 102,
+          code: [
+            'function stems(t) {',
+            '  // thick viridian & sage-olive stems curving gracefully from the vase neck',
+            '  SUNFLOWERS.forEach((flower) => {',
+            '    traceQuadraticStem(VASE_NECK, flower.anchor, "#14532d", "#4d7c0f", "│");',
+            '  });',
+            '  drawDroopingLeaves(FOLIAGE_NODES, "#166534", "#84cc16", "╲");',
+            '}'
+          ]
+        },
+        {
+          id: 5,
+          name: 'blossoms()',
+          title: 'Fifteen sunflowers: radiating petals, seed-heads & drooping blooms',
+          duration: 2300,
+          lineStart: 124,
+          code: [
+            'function blossoms(t) {',
+            '  // 15 sunflowers: cadmium yellow rays, burnt-umber discs & fluffy seed-heads',
+            '  SUNFLOWERS.forEach((f, idx) => {',
+            '    if (f.type === "petal") renderRadiatingPetals(f, ["#facc15", "#f59e0b", "#ea580c"], "✺");',
+            '    else if (f.type === "seedhead") renderFluffyFlorets(f, ["#d97706", "#65a30d"], "❋");',
+            '    stippleSeedDisc(f.cx, f.cy, f.discR, "#451a03", "#9a3412", "▓");',
+            '  });',
+            '}'
+          ]
+        },
+        {
+          id: 6,
+          name: 'impasto()',
+          title: 'Thick directional impasto highlights & sculptural shadow ridges',
+          duration: 1700,
+          lineStart: 156,
+          code: [
+            'function impasto(t) {',
+            '  // sculptural chrome-yellow impasto ridges & crimson-umber shadow accents',
+            '  SUNFLOWERS.forEach((f) => {',
+            '    applyImpastoRidge(f.cx - 1.5, f.cy - 1.5, "#fef9c3", "#fde047", "╱");',
+            '    carveShadowCrevice(f.cx + 1.2, f.cy + 1.4, "#7c2d12", "╲");',
+            '  });',
+            '}'
+          ]
+        },
+        {
+          id: 7,
+          name: 'glow()',
+          title: 'Living golden petal shimmer & warm Arles studio light motes',
+          duration: 1850,
+          lineStart: 178,
+          code: [
+            'function glow(t) {',
+            '  // warm Arles sunlight shimmers softly across cadmium petals & floating motes',
+            '  const shimmer = Math.sin(t * 2.4 + x * 0.25 + y * 0.18);',
+            '  if (isPetalOrHalo(x, y) && shimmer > 0.72) {',
+            '    elevateLuminance(x, y, "#fef08a", "✺");',
+            '  }',
+            '}'
+          ]
+        }
+      ];
+
+      // Brush styles:
+      // 'hybrid' = Colored mosaic pixel tiles + crisp ASCII/Unicode glyphs
+      // 'ascii'  = Pure terminal ASCII/Unicode characters on dark canvas
+      // 'mosaic' = Pure painterly impressionist mosaic tiles with subtle impasto bevels
+      const BRUSH_MODES = [
+        { id: 'hybrid', label: 'Mosaic + ASCII', badge: 'MOSAIC + ASCII' },
+        { id: 'ascii',  label: 'Pure ASCII',     badge: 'PURE ASCII' },
+        { id: 'mosaic', label: 'Pixel Mosaic',   badge: 'PIXEL MOSAIC' }
+      ];
+
+      // --------------------------------------------------------------------------
+      // 2. HIGH-RESOLUTION PORTRAIT GRID (VAN GOGH'S SUNFLOWERS PROPORTIONS)
+      // --------------------------------------------------------------------------
+      // Vertical 4:5 portrait proportions matching the National Gallery "Sunflowers" (1888)
+      const COLS = 84;
+      const ROWS = 104;
+
+      const layerGrids = Array.from({ length: 8 }, () =>
+        Array.from({ length: ROWS }, () => new Array(COLS).fill(null))
+      );
+
+      function hash2D(x, y, seed = 0) {
+        const n = Math.sin(x * 127.1 + y * 311.7 + seed * 74.7) * 43758.5453123;
+        return n - Math.floor(n);
+      }
+
+      function clamp(v, min, max) {
+        return v < min ? min : v > max ? max : v;
+      }
+
+      function smoothstep(edge0, edge1, x) {
+        const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+        return t * t * (3 - 2 * t);
+      }
+
+      // Vase horizontal half-width profile at row y
+      function getVaseHalfWidth(y) {
+        const topY = 63;
+        const neckY = 68;
+        const bellyY = 79;
+        const botY = 93;
+        if (y < topY || y > botY) return 0;
+
+        if (y <= neckY) {
+          // Slightly flared rim tapering into neck
+          const t = (y - topY) / (neckY - topY);
+          return 7.8 - Math.sin(t * Math.PI) * 1.1;
+        } else if (y <= bellyY) {
+          // Swelling rounded ceramic belly
+          const t = (y - neckY) / (bellyY - neckY);
+          return 7.6 + Math.sin(t * Math.PI * 0.5) * 6.4;
+        } else {
+          // Tapering gently down to rounded ceramic foot
+          const t = (y - bellyY) / (botY - bellyY);
+          return 14.0 - Math.pow(t, 1.35) * 4.8;
+        }
+      }
+
+      // --------------------------------------------------------------------------
+      // 3. PROCEDURAL GENERATION OF ALL 7 LAYERS (FIFTEEN SUNFLOWERS, 1888)
+      // --------------------------------------------------------------------------
+      function buildArtworkLayers() {
+        for (let s = 1; s <= 7; s++) {
+          for (let y = 0; y < ROWS; y++) {
+            layerGrids[s][y].fill(null);
+          }
+        }
+
+        const TABLE_Y = 74;
+        const VASE_CX = 42;
+        const VASE_TOP_Y = 63;
+        const VASE_BAND_Y = 76;
+        const VASE_BOT_Y = 93;
+
+        // --- STEP 1: BACKDROP() — Luminous Pale Lemon-Yellow & Warm Cream Wall ---
+        const wallSwatches = [
+          { bg: '#f6e79c', fg: '#d4b13b', ch: '░' },
+          { bg: '#f8ecaa', fg: '#dfc154', ch: '▒' },
+          { bg: '#faf0b8', fg: '#e5ca67', ch: '╱' },
+          { bg: '#fcf4c6', fg: '#ead47c', ch: '░' },
+          { bg: '#fdf7d4', fg: '#efe096', ch: '╲' },
+          { bg: '#f5e28c', fg: '#cca52d', ch: '▒' }
+        ];
+
+        for (let y = 0; y < ROWS; y++) {
+          for (let x = 0; x < COLS; x++) {
+            // Subtle cross-hatched impressionist wall brushwork
+            const weave =
+              Math.sin(x * 0.16 + y * 0.11) * 0.42 +
+              Math.cos(x * 0.09 - y * 0.19) * 0.35 +
+              (hash2D(x, y, 17) - 0.5) * 0.35;
+
+            // Warm sunlit glow radiating gently behind the bouquet center
+            const bouquetAura = Math.exp(
+              -(Math.pow((x - 42) / 34, 2) + Math.pow((y - 38) / 30, 2))
+            ) * 0.28;
+
+            const idx = Math.floor(clamp(weave * 0.5 + 0.48 + bouquetAura, 0, 0.999) * wallSwatches.length);
+            const sw = wallSwatches[idx];
+
+            let ch = sw.ch;
+            if ((x + y) % 5 === 0) ch = '╱';
+            else if ((x - y + 100) % 7 === 0) ch = '╲';
+
+            layerGrids[1][y][x] = {
+              bg: sw.bg,
+              fg: sw.fg,
+              ch,
+              shimmerPhase: hash2D(x, y, 101) * Math.PI * 2,
+              shimmerType: 'wall'
+            };
+          }
+        }
+
+        // --- STEP 2: TABLE() — Golden-Ochre Tabletop & Viridian-Blue Horizon Line ---
+        for (let y = TABLE_Y; y < ROWS; y++) {
+          for (let x = 0; x < COLS; x++) {
+            if (y === TABLE_Y) {
+              // Crisp dark viridian-blue horizontal line separating wall and table
+              layerGrids[2][y][x] = {
+                bg: '#114b5f',
+                fg: '#5eead4',
+                ch: '─',
+                shimmerType: 'static'
+              };
+            } else {
+              // Rich warm ochre / cadmium-gold tabletop with horizontal brush strokes
+              const wave =
+                Math.sin(x * 0.14 + y * 0.28) * 0.45 +
+                Math.cos(x * 0.07 - y * 0.4) * 0.3 +
+                (hash2D(x, y, 202) - 0.5) * 0.35;
+
+              // Subtle shadow cast by the ceramic vase onto the tabletop
+              const shadowDist = Math.hypot((x - (VASE_CX + 3)) / 16, (y - 92) / 6);
+              const inVaseShadow = shadowDist < 1.0 && y >= 87;
+
+              let bg = '#d98a1c';
+              let fg = '#fef08a';
+              let ch = '▒';
+
+              if (inVaseShadow) {
+                bg = '#8c4a08';
+                fg = '#d97706';
+                ch = '▓';
+              } else if (wave > 0.32) {
+                bg = '#e69d24';
+                fg = '#fef9c3';
+                ch = '─';
+              } else if (wave > -0.15) {
+                bg = '#cc7a14';
+                fg = '#fde047';
+                ch = '▓';
+              } else {
+                bg = '#b5650d';
+                fg = '#f59e0b';
+                ch = '░';
+              }
+
+              layerGrids[2][y][x] = {
+                bg,
+                fg,
+                ch,
+                shimmerPhase: hash2D(x, y, 222) * Math.PI * 2,
+                shimmerType: 'table'
+              };
+            }
+          }
+        }
+
+        // --- STEP 3: VASE() — Two-Tone Rounded Ceramic Vase, Turquoise Band & "Vincent" ---
+        for (let y = VASE_TOP_Y; y <= VASE_BOT_Y; y++) {
+          const halfW = getVaseHalfWidth(y);
+          if (halfW <= 0) continue;
+
+          const minX = Math.floor(VASE_CX - halfW);
+          const maxX = Math.ceil(VASE_CX + halfW);
+
+          for (let x = minX; x <= maxX; x++) {
+            const dx = x - VASE_CX;
+            const normX = dx / halfW; // -1 (left lit edge) .. +1 (right shaded edge)
+            if (Math.abs(normX) > 1.02) continue;
+
+            const isOutline = Math.abs(normX) > 0.89 || y === VASE_BOT_Y;
+            const isRim = y === VASE_TOP_Y;
+
+            if (isRim) {
+              layerGrids[3][y][x] = {
+                bg: '#134e4a',
+                fg: '#99f6e4',
+                ch: '─',
+                shimmerType: 'static'
+              };
+            } else if (y === VASE_BAND_Y) {
+              // Iconic turquoise-blue horizontal band dividing upper & lower vase
+              layerGrids[3][y][x] = {
+                bg: '#0e7490',
+                fg: '#a5f3fc',
+                ch: '─',
+                shimmerType: 'static'
+              };
+            } else if (y < VASE_BAND_Y) {
+              // Upper half: pale cream-yellow ceramic glaze with left sunlit sheen
+              let bg = '#fef3c7';
+              let fg = '#d97706';
+              let ch = '█';
+
+              if (isOutline) {
+                bg = '#78350f';
+                fg = '#fbbf24';
+                ch = dx < 0 ? '╲' : '╱';
+              } else if (normX < -0.35) {
+                bg = '#fffbeb';
+                fg = '#fde68a';
+                ch = '░';
+              } else if (normX > 0.42) {
+                bg = '#f5d061';
+                fg = '#b45309';
+                ch = '▒';
+              }
+
+              layerGrids[3][y][x] = { bg, fg, ch, shimmerType: 'static' };
+            } else {
+              // Lower half: rich warm golden-ochre ceramic body
+              let bg = '#d97706';
+              let fg = '#fef08a';
+              let ch = '█';
+
+              if (isOutline) {
+                bg = '#451a03';
+                fg = '#d97706';
+                ch = dx < 0 ? '╲' : '╱';
+              } else if (normX < -0.32) {
+                bg = '#eab308';
+                fg = '#fef9c3';
+                ch = '▓';
+              } else if (normX > 0.45) {
+                bg = '#9a3412';
+                fg = '#ea580c';
+                ch = '▒';
+              }
+
+              layerGrids[3][y][x] = { bg, fg, ch, shimmerType: 'static' };
+            }
+          }
+        }
+
+        // Subtle blue "Vincent" signature detail on upper-left belly of the vase (row 72)
+        const sigChars = ['V', 'i', 'n', 'c', 'e', 'n', 't'];
+        sigChars.forEach((letter, i) => {
+          const sx = VASE_CX - 6 + i;
+          const sy = 72;
+          if (layerGrids[3][sy][sx]) {
+            layerGrids[3][sy][sx] = {
+              bg: '#fef3c7',
+              fg: '#1d4ed8',
+              ch: letter,
+              shimmerType: 'static'
+            };
+          }
+        });
+
+        // --- DEFINING THE 15 SUNFLOWERS (EXACT ARLES COMPOSITION) ---
+        // Types:
+        // 'petal'    : Classic full-bloom sunflower with radiating cadmium/gold petals & dark brown center
+        // 'seedhead' : Fluffy spherical golden-orange seed-head bloom with spiky lime-olive florets
+        // 'droop'    : Heavy nodding/drooping blossom hanging gracefully over the vase rim
+        const SUNFLOWERS = [
+          // Top crown & upper tier
+          { id: 1,  cx: 39, cy: 13, outerR: 8.2,  discR: 3.1, type: 'petal',    tilt: -0.2, seed: 11 }, // Top center-left hero bloom
+          { id: 2,  cx: 53, cy: 17, outerR: 7.4,  discR: 2.8, type: 'petal',    tilt: 0.35, seed: 22 }, // Upper right bloom
+          { id: 3,  cx: 26, cy: 21, outerR: 6.8,  discR: 2.5, type: 'seedhead', tilt: -0.4, seed: 33 }, // Upper left seed-head
+          { id: 4,  cx: 41, cy: 25, outerR: 7.2,  discR: 3.3, type: 'seedhead', tilt: 0.1,  seed: 44 }, // Upper-mid fluffy seed-head
+
+          // Middle lush core tier
+          { id: 5,  cx: 18, cy: 33, outerR: 7.6,  discR: 3.0, type: 'petal',    tilt: -0.5, seed: 55 }, // Far left reaching bloom
+          { id: 6,  cx: 31, cy: 35, outerR: 8.5,  discR: 3.5, type: 'petal',    tilt: -0.15,seed: 66 }, // Mid-left large full bloom
+          { id: 7,  cx: 48, cy: 34, outerR: 8.8,  discR: 3.8, type: 'petal',    tilt: 0.12, seed: 77 }, // Central grand sunflower
+          { id: 8,  cx: 63, cy: 31, outerR: 7.5,  discR: 2.9, type: 'seedhead', tilt: 0.45, seed: 88 }, // Mid-right fluffy seed-head
+          { id: 9,  cx: 69, cy: 43, outerR: 6.8,  discR: 2.6, type: 'petal',    tilt: 0.65, seed: 99 }, // Far right leaning bloom
+
+          // Lower tier & cascading blooms around vase neck
+          { id: 10, cx: 22, cy: 46, outerR: 7.4,  discR: 3.0, type: 'seedhead', tilt: -0.35,seed: 110 }, // Lower-left seed-head
+          { id: 11, cx: 36, cy: 47, outerR: 8.3,  discR: 3.4, type: 'petal',    tilt: -0.05,seed: 121 }, // Lower-center bright bloom
+          { id: 12, cx: 55, cy: 47, outerR: 8.0,  discR: 3.4, type: 'petal',    tilt: 0.25, seed: 132 }, // Lower-right full bloom
+          { id: 13, cx: 15, cy: 56, outerR: 6.2,  discR: 2.4, type: 'droop',    tilt: -0.8, seed: 143 }, // Left drooping blossom
+          { id: 14, cx: 45, cy: 57, outerR: 6.9,  discR: 2.9, type: 'seedhead', tilt: 0.15, seed: 154 }, // Front-center resting on vase rim
+          { id: 15, cx: 64, cy: 56, outerR: 6.4,  discR: 2.5, type: 'droop',    tilt: 0.85, seed: 165 }  // Right drooping blossom
+        ];
+
+        // --- STEP 4: STEMS() — Viridian & Sage-Olive Stems and Arching Leaves ---
+        const neckAnchors = [
+          { x: 37, y: 63 },
+          { x: 39, y: 63 },
+          { x: 42, y: 63 },
+          { x: 45, y: 63 },
+          { x: 47, y: 63 }
+        ];
+
+        SUNFLOWERS.forEach((f, idx) => {
+          const base = neckAnchors[idx % neckAnchors.length];
+          const steps = 48;
+          // Control point curves stems naturally out of the vase mouth
+          const ctrlX = (base.x + f.cx) * 0.5 + (f.cx - VASE_CX) * 0.22;
+          const ctrlY = Math.min(base.y - 4, (base.y + f.cy) * 0.52);
+
+          for (let s = 0; s <= steps; s++) {
+            const t = s / steps;
+            const inv = 1 - t;
+            const sx = Math.round(inv * inv * base.x + 2 * inv * t * ctrlX + t * t * f.cx);
+            const sy = Math.round(inv * inv * base.y + 2 * inv * t * ctrlY + t * t * f.cy);
+
+            for (let dx = -1; dx <= 0; dx++) {
+              const gx = sx + dx;
+              if (gx >= 0 && gx < COLS && sy >= 0 && sy <= VASE_TOP_Y) {
+                const isHighlight = dx === -1;
+                layerGrids[4][sy][gx] = {
+                  bg: isHighlight ? '#3f6212' : '#14532d',
+                  fg: isHighlight ? '#a3e635' : '#4ade80',
+                  ch: f.cx < VASE_CX - 4 ? '╲' : f.cx > VASE_CX + 4 ? '╱' : '│',
+                  shimmerType: 'static'
+                };
+              }
+            }
+          }
+        });
+
+        // Expressive sage & viridian leaves fanning around the vase neck and stems
+        const leaves = [
+          { x: 28, y: 60, angle: -2.4, len: 9,  w: 2.6 },
+          { x: 56, y: 60, angle: -0.7, len: 9,  w: 2.6 },
+          { x: 32, y: 54, angle: -2.1, len: 8,  w: 2.3 },
+          { x: 52, y: 53, angle: -1.0, len: 8,  w: 2.3 },
+          { x: 25, y: 40, angle: -2.6, len: 7,  w: 2.1 },
+          { x: 60, y: 39, angle: -0.5, len: 7,  w: 2.1 },
+          { x: 42, y: 51, angle: -1.55,len: 7,  w: 2.4 }
+        ];
+
+        leaves.forEach((lf, lIdx) => {
+          for (let d = 0; d <= lf.len; d += 0.5) {
+            const profile = Math.sin((d / lf.len) * Math.PI) * lf.w;
+            const lx = lf.x + Math.cos(lf.angle) * d;
+            const ly = lf.y + Math.sin(lf.angle) * d;
+            for (let py = Math.floor(ly - profile); py <= Math.ceil(ly + profile); py++) {
+              for (let px = Math.floor(lx - profile); px <= Math.ceil(lx + profile); px++) {
+                if (px >= 0 && px < COLS && py >= 0 && py <= VASE_TOP_Y + 1) {
+                  const dist = Math.hypot(px - lx, py - ly);
+                  if (dist <= profile) {
+                    const vein = dist < 0.75;
+                    layerGrids[4][py][px] = {
+                      bg: vein ? '#4d7c0f' : lIdx % 2 === 0 ? '#166534' : '#1e4620',
+                      fg: vein ? '#bef264' : '#86efac',
+                      ch: vein ? '╱' : '▒',
+                      shimmerType: 'static'
+                    };
+                  }
+                }
+              }
+            }
+          }
+        });
+
+        // --- STEP 5: BLOSSOMS() — Fifteen Sunflowers, Petals & Seeded Centers ---
+        SUNFLOWERS.forEach((f, fIdx) => {
+          const minX = Math.max(0, Math.floor(f.cx - f.outerR - 2));
+          const maxX = Math.min(COLS - 1, Math.ceil(f.cx + f.outerR + 2));
+          const minY = Math.max(0, Math.floor(f.cy - f.outerR - 2));
+          const maxY = Math.min(ROWS - 1, Math.ceil(f.cy + f.outerR + 2));
+
+          const petalCount = f.type === 'seedhead' ? 22 : 16;
+
+          for (let y = minY; y <= maxY; y++) {
+            for (let x = minX; x <= maxX; x++) {
+              // Aspect-corrected radial distance & angle from flower heart
+              const dx = (x - f.cx) * 0.88;
+              const dy = (y - f.cy) * (f.type === 'droop' ? 0.85 : 1.0);
+              const r = Math.hypot(dx, dy);
+              const theta = Math.atan2(dy, dx) + f.tilt;
+
+              if (f.type === 'seedhead') {
+                // Spherical golden-orange seed-head with spiky lime-green/olive florets
+                const spikeWave = Math.cos(theta * petalCount + Math.sin(r * 0.9) * 0.8);
+                const maxRadius = f.outerR * (0.84 + 0.16 * spikeWave);
+
+                if (r <= maxRadius) {
+                  const stipple = hash2D(x, y, f.seed);
+                  if (r <= f.discR * 0.85) {
+                    // Stippled dark olive-umber heart
+                    layerGrids[5][y][x] = {
+                      bg: stipple > 0.45 ? '#713f12' : '#422006',
+                      fg: '#facc15',
+                      ch: stipple > 0.5 ? '❋' : '▓',
+                      shimmerPhase: fIdx * 0.9 + r,
+                      shimmerType: 'disc'
+                    };
+                  } else if (r <= f.outerR * 0.68) {
+                    // Dense warm amber-orange & mustard floret cushion
+                    const warmTone = Math.sin(r * 1.8 + theta * 3) + (stipple - 0.5);
+                    layerGrids[5][y][x] = {
+                      bg: warmTone > 0.25 ? '#eab308' : warmTone > -0.25 ? '#d97706' : '#b45309',
+                      fg: '#fef08a',
+                      ch: stipple > 0.5 ? '✺' : '▒',
+                      shimmerPhase: fIdx * 0.9 + theta,
+                      shimmerType: 'petal'
+                    };
+                  } else {
+                    // Spiky lime-green & olive outer collar florets
+                    const isGreenTip = spikeWave > 0.15;
+                    layerGrids[5][y][x] = {
+                      bg: isGreenTip ? '#65a30d' : '#ca8a04',
+                      fg: isGreenTip ? '#d9f99d' : '#fef08a',
+                      ch: isGreenTip ? '❋' : '╱',
+                      shimmerPhase: fIdx * 0.9 + theta,
+                      shimmerType: 'petal'
+                    };
+                  }
+                }
+              } else {
+                // Classic full-bloom ('petal') or nodding ('droop') sunflower
+                const rayWave = Math.abs(Math.cos(theta * (petalCount * 0.5)));
+                const secondaryLayer = Math.abs(Math.sin(theta * (petalCount * 0.5) + 0.4));
+                const petalEnvelope =
+                  f.discR +
+                  (f.outerR - f.discR) * (0.38 + 0.62 * Math.pow(rayWave, 0.72));
+
+                if (r <= f.discR) {
+                  // Dark burnt-umber & crimson-brown textured seed disc
+                  const ring = Math.sin(r * 2.6);
+                  const n = hash2D(x, y, f.seed + 5);
+                  let bg = '#451a03';
+                  let fg = '#f59e0b';
+                  let ch = '▓';
+
+                  if (r < f.discR * 0.42) {
+                    bg = '#290d02';
+                    fg = '#dc2626';
+                    ch = '█';
+                  } else if (r > f.discR * 0.74) {
+                    // Golden-olive pollen ring around dark center
+                    bg = '#854d0e';
+                    fg = '#fde047';
+                    ch = '❋';
+                  } else if (ring > 0.2 || n > 0.58) {
+                    bg = '#7c2d12';
+                    fg = '#fb923c';
+                    ch = '▒';
+                  }
+
+                  layerGrids[5][y][x] = {
+                    bg,
+                    fg,
+                    ch,
+                    shimmerPhase: fIdx * 1.1 + r,
+                    shimmerType: 'disc'
+                  };
+                } else if (r <= petalEnvelope) {
+                  // Radiating cadmium yellow, chrome yellow & deep orange-gold petals
+                  const radialT = (r - f.discR) / (f.outerR - f.discR);
+                  const isBackPetal = rayWave < 0.36 && secondaryLayer > 0.45;
+                  const dirChar = getRadialGlyph(dx, dy);
+
+                  let bg = '#facc15'; // Cadmium yellow
+                  let fg = '#fef9c3';
+
+                  if (isBackPetal || radialT < 0.24) {
+                    // Deep orange-gold inner shadow petal layer
+                    bg = '#ea580c';
+                    fg = '#fde047';
+                  } else if (radialT > 0.74) {
+                    // Luminous chrome-lemon petal tips
+                    bg = '#fde047';
+                    fg = '#ffffff';
+                  } else if ((fIdx + Math.floor(theta * 3)) % 2 === 0) {
+                    bg = '#f59e0b'; // Rich golden amber
+                    fg = '#fef08a';
+                  }
+
+                  layerGrids[5][y][x] = {
+                    bg,
+                    fg,
+                    ch: radialT > 0.78 ? '✺' : dirChar,
+                    shimmerPhase: fIdx * 1.1 + theta * 2,
+                    shimmerType: 'petal'
+                  };
+                }
+              }
+            }
+          }
+        });
+
+        // --- STEP 6: IMPASTO() — Thick Directional Highlights & Shadow Ridges ---
+        SUNFLOWERS.forEach((f, idx) => {
+          // Upper-left sunlit chrome-yellow impasto crest on each bloom
+          const hiX = Math.round(f.cx - f.discR * 0.65);
+          const hiY = Math.round(f.cy - f.discR * 0.65);
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (Math.abs(dx) + Math.abs(dy) <= 1) {
+                const gx = hiX + dx;
+                const gy = hiY + dy;
+                if (gx >= 0 && gx < COLS && gy >= 0 && gy < ROWS) {
+                  layerGrids[6][gy][gx] = {
+                    bg: '#fef9c3',
+                    fg: '#eab308',
+                    ch: '╱',
+                    shimmerPhase: idx * 0.7,
+                    shimmerType: 'impasto'
+                  };
+                }
+              }
+            }
+          }
+
+          // Lower-right deep burnt-sienna impasto shadow stroke under center disc
+          const shX = Math.round(f.cx + f.discR * 0.55);
+          const shY = Math.round(f.cy + f.discR * 0.65);
+          if (shX >= 0 && shX < COLS && shY >= 0 && shY < ROWS) {
+            layerGrids[6][shY][shX] = {
+              bg: '#7c2d12',
+              fg: '#fb923c',
+              ch: '╲',
+              shimmerType: 'static'
+            };
+          }
+        });
+
+        // Thick impasto glaze highlights down the sunlit left curve of the vase
+        for (let y = VASE_TOP_Y + 2; y <= VASE_BOT_Y - 2; y++) {
+          const halfW = getVaseHalfWidth(y);
+          const gx = Math.round(VASE_CX - halfW * 0.58);
+          if (gx >= 0 && gx < COLS && y !== VASE_BAND_Y) {
+            layerGrids[6][y][gx] = {
+              bg: y < VASE_BAND_Y ? '#ffffff' : '#fef08a',
+              fg: '#f59e0b',
+              ch: '│',
+              shimmerPhase: y * 0.25,
+              shimmerType: 'impasto'
+            };
+          }
+        }
+
+        // --- STEP 7: GLOW() — Warm Arles Studio Light Motes & Golden Aura ---
+        const motes = [
+          { x: 11, y: 12 }, { x: 72, y: 11 }, { x: 10, y: 45 }, { x: 75, y: 36 },
+          { x: 29, y: 8  }, { x: 61, y: 9  }, { x: 14, y: 69 }, { x: 71, y: 68 }
+        ];
+        motes.forEach((m, i) => {
+          if (m.x >= 0 && m.x < COLS && m.y >= 0 && m.y < ROWS) {
+            layerGrids[7][m.y][m.x] = {
+              bg: '#fef08a',
+              fg: '#d97706',
+              ch: '✺',
+              shimmerPhase: i * 1.4,
+              shimmerType: 'mote'
+            };
+          }
+        });
+      }
+
+      // Helper returning directional Unicode brushstroke glyph aligned with petal angle
+      function getRadialGlyph(dx, dy) {
+        const deg = ((Math.atan2(dy, dx) * 180) / Math.PI + 360) % 180;
+        if (deg < 22.5 || deg >= 157.5) return '─';
+        if (deg < 67.5) return '╲';
+        if (deg < 112.5) return '│';
+        return '╱';
+      }
+
+      // --------------------------------------------------------------------------
+      // 4. ANIMATION STATE & INTERACTIVE CONTROLS
+      // --------------------------------------------------------------------------
+      const canvas = document.getElementById('artCanvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const artFrame = document.getElementById('artFrame');
+      const canvasContainer = document.getElementById('canvasContainer');
+
+      const stepLabelEl = document.getElementById('stepLabel');
+      const stepSegmentsEl = document.getElementById('stepSegments');
+      const codeOutputEl = document.getElementById('codeOutput');
+      const codeDrawerEl = document.getElementById('codeDrawer');
+      const chevronIconEl = document.getElementById('chevronIcon');
+      const btnStyleLabelEl = document.getElementById('btnStyleLabel');
+      const badgeModeTextEl = document.getElementById('badgeModeText');
+      const liveIndicatorEl = document.getElementById('liveIndicator');
+
+      let currentStep = 1;       // 1..7
+      let stepProgress = 0;      // 0..1 within active step
+      let isComplete = false;
+      let lastTimestamp = 0;
+      let elapsedTotal = 0;
+      let brushModeIndex = 0;    // 0: hybrid, 1: ascii, 2: mosaic
+      let isCodeOpen = true;
+
+      // Build step indicator segments in status bar
+      function initStepSegments() {
+        stepSegmentsEl.innerHTML = '';
+        STEPS.forEach((s) => {
+          const seg = document.createElement('button');
+          seg.type = 'button';
+          seg.dataset.step = s.id;
+          seg.title = `Jump to Step ${s.id}/7: ${s.name}`;
+          seg.className =
+            'h-2 w-5 rounded-full transition-all duration-200 cursor-pointer bg-slate-700/70 hover:bg-slate-500';
+          seg.addEventListener('click', () => jumpToStep(s.id));
+          stepSegmentsEl.appendChild(seg);
+        });
+      }
+
+      function updateIDEStatus() {
+        const stepObj = STEPS[currentStep - 1];
+        stepLabelEl.innerHTML = `step ${currentStep}/7 &nbsp;<span class="text-sky-300 font-semibold">${stepObj.name}</span>`;
+
+        // Update progress pills
+        const pills = stepSegmentsEl.children;
+        for (let i = 0; i < pills.length; i++) {
+          const sNum = i + 1;
+          if (sNum < currentStep || isComplete) {
+            pills[i].className = 'h-2 w-5 rounded-full transition-all duration-200 cursor-pointer bg-emerald-400/90';
+          } else if (sNum === currentStep) {
+            pills[i].className = 'h-2 w-7 rounded-full transition-all duration-200 cursor-pointer bg-amber-400 shadow-[0_0_8px_rgba(250,204,21,0.7)]';
+          } else {
+            pills[i].className = 'h-2 w-5 rounded-full transition-all duration-200 cursor-pointer bg-slate-800 border border-slate-700';
+          }
+        }
+
+        // Update live indicator dot
+        if (isComplete) {
+          liveIndicatorEl.className = 'w-2 h-2 rounded-full bg-emerald-400';
+        } else {
+          liveIndicatorEl.className = 'w-2 h-2 rounded-full bg-amber-400 animate-ping';
+        }
+
+        // Render live-typed syntax highlighted code snippet
+        const fullLines = stepObj.code;
+        const totalChars = fullLines.join('\n').length;
+        const visibleChars = isComplete
+          ? totalChars
+          : Math.max(18, Math.floor(totalChars * Math.min(1, stepProgress * 1.25)));
+
+        let charCount = 0;
+        const renderedLines = fullLines.map((line, idx) => {
+          const lineNum = String(stepObj.lineStart + idx).padStart(3, ' ');
+          const lineNumHtml = `<span class="text-slate-600 select-none mr-3">${lineNum}</span>`;
+
+          if (charCount >= visibleChars) {
+            return '';
+          }
+
+          const remaining = visibleChars - charCount;
+          const slice = line.slice(0, remaining);
+          const isCursorLine = !isComplete && remaining <= line.length;
+          charCount += line.length + 1;
+
+          return `${lineNumHtml}${highlightJS(slice)}${isCursorLine ? '<span class="terminal-cursor"></span>' : ''}`;
+        }).filter(Boolean);
+
+        codeOutputEl.innerHTML = renderedLines.join('\n');
+      }
+
+      // Lightweight syntax highlighter for the terminal buffer
+      function highlightJS(text) {
+        const escaped = text
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;');
+
+        if (escaped.trim().startsWith('//')) {
+          return `<span class="text-stone-500 italic">${escaped}</span>`;
+        }
+
+        return escaped
+          .replace(/(\/\/.*)$/g, '<span class="text-stone-500 italic">$1</span>')
+          .replace(/\b(function|const|let|for|if|else|return)\b/g, '<span class="text-purple-400 font-medium">$1</span>')
+          .replace(/\b(Math|SUNFLOWERS|FOLIAGE_NODES|TABLE_HORIZON_Y|VASE_CX|VASE_TOP_Y|VASE_BAND_Y|VASE_BOT_Y|VASE_NECK|palette)\b/g, '<span class="text-amber-300">$1</span>')
+          .replace(/("[^"]*")/g, '<span class="text-emerald-300">$1</span>')
+          .replace(/\b(\d+(\.\d+)?)\b/g, '<span class="text-orange-300">$1</span>');
+      }
+
+      // --------------------------------------------------------------------------
+      // 5. RESPONSIVE HIGH-DPI CANVAS SIZING
+      // --------------------------------------------------------------------------
+      let cellW = 10;
+      let cellH = 12;
+      let dpr = 1;
+
+      function resizeCanvas() {
+        const containerRect = canvasContainer.getBoundingClientRect();
+        const padW = window.innerWidth < 640 ? 12 : 28;
+        const padH = window.innerWidth < 640 ? 12 : 24;
+
+        const availW = Math.max(260, containerRect.width - padW);
+        const availH = Math.max(200, containerRect.height - padH);
+
+        // Ideal character aspect ratio (~0.76 width-to-height)
+        const targetAspect = (COLS * 0.78) / ROWS;
+        let displayW = availW;
+        let displayH = displayW / targetAspect;
+
+        if (displayH > availH) {
+          displayH = availH;
+          displayW = displayH * targetAspect;
+        }
+
+        displayW = Math.floor(displayW);
+        displayH = Math.floor(displayH);
+
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        canvas.style.width = `${displayW}px`;
+        canvas.style.height = `${displayH}px`;
+        canvas.width = Math.floor(displayW * dpr);
+        canvas.height = Math.floor(displayH * dpr);
+
+        cellW = canvas.width / COLS;
+        cellH = canvas.height / ROWS;
+      }
+
+      // --------------------------------------------------------------------------
+      // 6. PROGRESSIVE REVEAL & LIVING SHIMMER RENDERER
+      // --------------------------------------------------------------------------
+      function isCellRevealed(stepNum, x, y, progress) {
+        if (stepNum < currentStep || isComplete) return true;
+        if (stepNum > currentStep) return false;
+
+        // Custom painterly reveal trajectories per step
+        switch (stepNum) {
+          case 1: // Backdrop: warm cross-hatched studio wall sweep from top-left
+            return (x / COLS) * 0.55 + (y / ROWS) * 0.45 <= progress * 1.12;
+          case 2: // Table: sweeps left-to-right across horizon & ochre tabletop
+            return x / COLS <= progress * 1.06;
+          case 3: { // Vase: sculpts upward from ceramic foot to rim
+            const rise = (94 - y) / 32;
+            return rise <= progress * 1.12;
+          }
+          case 4: { // Stems: grows upward from vase neck into bouquet
+            const climb = (66 - y) / 56;
+            return climb <= progress * 1.15;
+          }
+          case 5: { // Blossoms: blooms outward from bouquet heart (42, 38)
+            const d = Math.hypot((x - 42) / 36, (y - 38) / 34);
+            return d <= progress * 1.25;
+          }
+          case 6: // Impasto: diagonal palette-knife strokes across canvas
+            return (x / COLS) * 0.5 + (y / ROWS) * 0.5 <= progress * 1.15;
+          case 7: // Glow: gentle radial sunbeam across entire canvas
+            return (x / COLS) * 0.4 + (y / ROWS) * 0.6 <= progress * 1.15;
+          default:
+            return true;
+        }
+      }
+
+      function renderFrame(timeSec) {
+        const mode = BRUSH_MODES[brushModeIndex].id;
+
+        // Deep warm espresso canvas background (especially striking in Pure ASCII mode)
+        ctx.fillStyle = '#0c0a09';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Configure crisp monospace glyph font
+        const fontSize = Math.max(6, Math.floor(cellH * 0.88));
+        ctx.font = `600 ${fontSize}px "JetBrains Mono", monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        const gap = mode === 'ascii' ? 0 : Math.max(0.5, cellW * 0.08);
+        const tileW = cellW - gap;
+        const tileH = cellH - gap;
+
+        for (let y = 0; y < ROWS; y++) {
+          const py = y * cellH;
+          for (let x = 0; x < COLS; x++) {
+            // Find topmost revealed layer for cell (x, y)
+            let cell = null;
+            for (let s = Math.min(7, currentStep); s >= 1; s--) {
+              const candidate = layerGrids[s][y][x];
+              if (candidate && isCellRevealed(s, x, y, stepProgress)) {
+                cell = candidate;
+                break;
+              }
+            }
+
+            if (!cell) continue;
+
+            const px = x * cellW;
+            let bg = cell.bg;
+            let fg = cell.fg;
+            let ch = cell.ch;
+
+            // Subtle living shimmer once painted (Step 7 glow & active petal warmth)
+            const glowActive = currentStep === 7 || isComplete;
+            if (glowActive && cell.shimmerType === 'petal') {
+              const pulse = Math.sin(timeSec * 2.4 + cell.shimmerPhase);
+              if (pulse > 0.78) {
+                bg = '#fef08a';
+                fg = '#ffffff';
+                ch = '✺';
+              }
+            } else if (glowActive && cell.shimmerType === 'impasto') {
+              const glint = Math.sin(timeSec * 3.0 + cell.shimmerPhase);
+              if (glint > 0.65) {
+                bg = '#ffffff';
+              }
+            } else if (cell.shimmerType === 'mote') {
+              const twinkle = Math.sin(timeSec * 3.4 + cell.shimmerPhase);
+              ch = twinkle > 0 ? '✺' : '❋';
+              bg = twinkle > 0 ? '#fef9c3' : '#fde047';
+            }
+
+            // Draw mosaic tile background (unless in Pure ASCII mode)
+            if (mode !== 'ascii') {
+              ctx.fillStyle = bg;
+              ctx.fillRect(px + gap * 0.5, py + gap * 0.5, tileW, tileH);
+
+              // Subtle impasto bevel highlight on pure Pixel Mosaic mode
+              if (mode === 'mosaic' && (cell.shimmerType === 'petal' || cell.shimmerType === 'impasto')) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+                ctx.fillRect(px + gap * 0.5, py + gap * 0.5, tileW, Math.max(1, tileH * 0.22));
+              }
+            }
+
+            // Draw ASCII / Unicode brushstroke character (unless in Pure Mosaic mode)
+            if (mode !== 'mosaic') {
+              ctx.fillStyle = mode === 'ascii' ? (ch === '█' ? bg : fg) : fg;
+              ctx.fillText(ch, px + cellW * 0.5, py + cellH * 0.54);
+            }
+          }
+        }
+
+        // Top-left signature ASCII header overlay
+        drawTopHeader(timeSec);
+      }
+
+      function drawTopHeader(timeSec) {
+        const headerPadX = Math.max(10, cellW * 1.1);
+        const headerPadY = Math.max(10, cellH * 1.05);
+        const titleSize = Math.max(9, Math.min(13, Math.floor(cellH * 1.02)));
+
+        ctx.save();
+        ctx.font = `500 ${titleSize}px "JetBrains Mono", monospace`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+
+        const headerText = '/* "Sunflowers" (1888) • V. van Gogh */';
+        const metrics = ctx.measureText(headerText);
+
+        ctx.fillStyle = 'rgba(18, 14, 10, 0.78)';
+        ctx.beginPath();
+        ctx.roundRect(
+          headerPadX - 6,
+          headerPadY - titleSize * 0.85,
+          metrics.width + 14,
+          titleSize * 1.7,
+          6
+        );
+        ctx.fill();
+
+        ctx.fillStyle = 'rgba(253, 224, 71, 0.92)';
+        ctx.fillText(headerText, headerPadX, headerPadY);
+        ctx.restore();
+      }
+
+      // --------------------------------------------------------------------------
+      // 7. MAIN ANIMATION LOOP & USER INTERACTION HANDLERS
+      // --------------------------------------------------------------------------
+      function animate(timestamp) {
+        if (!lastTimestamp) lastTimestamp = timestamp;
+        const dt = Math.min(100, timestamp - lastTimestamp);
+        lastTimestamp = timestamp;
+        elapsedTotal += dt / 1000;
+
+        if (!isComplete) {
+          const stepObj = STEPS[currentStep - 1];
+          stepProgress += dt / stepObj.duration;
+
+          if (stepProgress >= 1) {
+            if (currentStep < STEPS.length) {
+              currentStep++;
+              stepProgress = 0;
+            } else {
+              stepProgress = 1;
+              isComplete = true;
+            }
+          }
+          updateIDEStatus();
+        }
+
+        renderFrame(elapsedTotal);
+        requestAnimationFrame(animate);
+      }
+
+      function replayPainting() {
+        currentStep = 1;
+        stepProgress = 0;
+        isComplete = false;
+        updateIDEStatus();
+      }
+
+      function completeInstantly() {
+        currentStep = STEPS.length;
+        stepProgress = 1;
+        isComplete = true;
+        updateIDEStatus();
+      }
+
+      function jumpToStep(targetStep) {
+        currentStep = targetStep;
+        stepProgress = 1;
+        isComplete = targetStep === STEPS.length;
+        updateIDEStatus();
+      }
+
+      function cycleBrushMode() {
+        brushModeIndex = (brushModeIndex + 1) % BRUSH_MODES.length;
+        const mode = BRUSH_MODES[brushModeIndex];
+        btnStyleLabelEl.textContent = mode.label.split(' ')[0];
+        badgeModeTextEl.textContent = mode.badge;
+      }
+
+      function toggleCodeDrawer() {
+        isCodeOpen = !isCodeOpen;
+        if (isCodeOpen) {
+          codeDrawerEl.style.maxHeight = '12rem';
+          chevronIconEl.style.transform = 'rotate(0deg)';
+        } else {
+          codeDrawerEl.style.maxHeight = '0px';
+          chevronIconEl.style.transform = 'rotate(180deg)';
+        }
+        // Recalculate canvas size smoothly after footer collapses/expands
+        setTimeout(resizeCanvas, 310);
+      }
+
+      // Wire up controls
+      document.getElementById('btnReplay').addEventListener('click', replayPainting);
+      document.getElementById('btnSkip').addEventListener('click', completeInstantly);
+      document.getElementById('btnStyle').addEventListener('click', cycleBrushMode);
+      document.getElementById('btnToggleCode').addEventListener('click', toggleCodeDrawer);
+
+      // Keyboard shortcuts for power users
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'r' || e.key === 'R') replayPainting();
+        else if (e.key === ' ') {
+          e.preventDefault();
+          if (isComplete) replayPainting();
+          else completeInstantly();
+        } else if (e.key === 'm' || e.key === 'M') cycleBrushMode();
+        else if (e.key === 'c' || e.key === 'C') toggleCodeDrawer();
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      // Bootstrap application on window load
+      window.onload = function () {
+        initStepSegments();
+        buildArtworkLayers();
+        resizeCanvas();
+        updateIDEStatus();
+        requestAnimationFrame(animate);
+      };
+    })();
+  </script>
+</body>
+</html>
